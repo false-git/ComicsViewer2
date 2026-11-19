@@ -78,11 +78,11 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 if domain_exists; then
+    had_domain=1
     if ! defaults export "$domain" "$backup" >/dev/null 2>&1; then
         echo "error: failed to back up UserDefaults domain: $domain" >&2
         exit 1
     fi
-    had_domain=1
     backup_ready=1
 fi
 
