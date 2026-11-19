@@ -25,12 +25,14 @@ struct PageSliderView: View {
             .labelsHidden()
             .disabled(!model.isSliderEnabled)
             .accessibilityLabel("Page")
+            .accessibilityValue(model.pageNumberText)
 
             Text(model.pageNumberText)
                 .monospacedDigit()
                 .foregroundStyle(model.hasBook ? .primary : .secondary)
                 .frame(minWidth: 70, alignment: .trailing)
                 .accessibilityLabel("Page number")
+                .accessibilityValue(model.pageNumberText)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)

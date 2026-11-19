@@ -18,8 +18,86 @@ struct ArchiveBenchmark {
             return
         }
 
+        if let index = arguments.firstIndex(of: "--fixtures") {
+            guard arguments.indices.contains(index + 1) else {
+                print("usage: ComicsViewer2Bench --fixtures <directory>")
+                exit(2)
+            }
+            do {
+                try makeFixtures(directory: arguments[index + 1])
+            } catch {
+                fputs("FATAL: \(describe(error))\n", stderr)
+                exit(1)
+            }
+            return
+        }
+
+        if let index = arguments.firstIndex(of: "--open-timing") {
+            guard arguments.indices.contains(index + 1) else {
+                print("usage: ComicsViewer2Bench --open-timing <archive>")
+                exit(2)
+            }
+            await measureOpenTiming(path: arguments[index + 1])
+            return
+        }
+
+        if let index = arguments.firstIndex(of: "--page-turns") {
+            guard arguments.indices.contains(index + 1) else {
+                print("usage: ComicsViewer2Bench --page-turns <archive>")
+                exit(2)
+            }
+            await measurePageTurns(path: arguments[index + 1])
+            return
+        }
+
+        if let index = arguments.firstIndex(of: "--memory") {
+            guard arguments.indices.contains(index + 1) else {
+                print("usage: ComicsViewer2Bench --memory <jpeg>")
+                exit(2)
+            }
+            do {
+                try await measureImageMemory(path: arguments[index + 1])
+            } catch {
+                fputs("FATAL: \(describe(error))\n", stderr)
+                exit(1)
+            }
+            return
+        }
+
+        if let index = arguments.firstIndex(of: "--open-close") {
+            guard arguments.indices.contains(index + 1) else {
+                print("usage: ComicsViewer2Bench --open-close <archive> [--count 100]")
+                exit(2)
+            }
+            let countIndex = arguments.firstIndex(of: "--count")
+            let count = countIndex.flatMap { arguments.indices.contains($0 + 1) ? Int(arguments[$0 + 1]) : nil } ?? 100
+            await measureOpenClose(path: arguments[index + 1], count: count, decodeFirstPage: !arguments.contains("--no-decode"))
+            return
+        }
+
+        if let index = arguments.firstIndex(of: "--open-close-sync") {
+            guard arguments.indices.contains(index + 1) else {
+                print("usage: ComicsViewer2Bench --open-close-sync <archive> [--count 100]")
+                exit(2)
+            }
+            let countIndex = arguments.firstIndex(of: "--count")
+            let count = countIndex.flatMap { arguments.indices.contains($0 + 1) ? Int(arguments[$0 + 1]) : nil } ?? 100
+            measureOpenCloseSync(path: arguments[index + 1], count: count)
+            return
+        }
+
+        if arguments.contains("--corrupt-samples") {
+            await runCorruptSamples()
+            return
+        }
+
         guard arguments.contains("--spike") || arguments.contains("--image") else {
-            print("usage: ComicsViewer2Bench --spike | --image | --open <archive>")
+            print("""
+            usage: ComicsViewer2Bench --spike | --image | --open <archive>
+                   --fixtures <dir> | --open-timing <archive> | --page-turns <archive>
+                   --memory <jpeg> | --open-close <archive> [--count N] [--no-decode]
+                   --open-close-sync <archive> [--count N] | --corrupt-samples
+            """)
             return
         }
 
@@ -70,6 +148,378 @@ struct ArchiveBenchmark {
             exit(1)
         }
     }
+}
+
+// MARK: - M1-6 fixtures and measurements
+
+private func makeFixtures(directory: String) throws {
+    let root = URL(fileURLWithPath: directory, isDirectory: true)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+    let smallPage = try makeJPEG(width: 200, height: 300, quality: 0.8)
+    writeZip(
+        at: root.appendingPathComponent("launch.cbz"),
+        entries: (1...4).map { ("\($0).jpg", smallPage, CompressionMethod.deflate) }
+    )
+
+    let page = try makeSizedJPEG()
+    let archiveURL = root.appendingPathComponent("acceptance-100pages.zip")
+    try? FileManager.default.removeItem(at: archiveURL)
+    let archive = try Archive(url: archiveURL, accessMode: .create)
+    for index in 0..<100 {
+        let name = String(format: "page_%03d.jpg", index)
+        try archive.addEntry(
+            with: name,
+            type: .file,
+            uncompressedSize: Int64(page.count),
+            compressionMethod: .deflate
+        ) { position, size in
+            let start = Int(position)
+            let end = min(start + size, page.count)
+            guard start <= end else { return Data() }
+            return page.subdata(in: start..<end)
+        }
+    }
+    print("fixture.archive=\(archiveURL.lastPathComponent) size=\(bytes(try fileSize(archiveURL))) pages=100")
+    print("fixture.page_jpeg=\(bytes(UInt64(page.count)))")
+
+    let large = try makePatternJPEG(width: 6_000, height: 9_000, quality: 0.8)
+    let largeURL = root.appendingPathComponent("large-6000x9000.jpg")
+    try large.write(to: largeURL)
+    writeZip(
+        at: root.appendingPathComponent("large-6000x9000.cbz"),
+        entries: [("large-6000x9000.jpg", large, CompressionMethod.deflate)]
+    )
+    print("fixture.large_jpeg=\(bytes(UInt64(large.count))) dimensions=6000x9000")
+    print("fixture.launch=launch.cbz size=\(bytes(try fileSize(root.appendingPathComponent("launch.cbz"))))")
+}
+
+private func measureOpenTiming(path: String) async {
+    let url = URL(fileURLWithPath: path)
+    do {
+        let archiveSize = try fileSize(url)
+        var scans: [Double] = []
+        var firstPages: [Double] = []
+        var totals: [Double] = []
+        var pageCount = 0
+        var firstDimensions = "?"
+
+        for run in 0..<6 {
+            let totalStart = ContinuousClock.now
+            let session = try ArchiveSession(url: url)
+            let book = await session.book
+            let scanElapsed = seconds(totalStart.duration(to: ContinuousClock.now))
+            guard let first = book.pages.first else {
+                throw BenchError.missingEntry
+            }
+            let decodeStart = ContinuousClock.now
+            let decoded = try await ImagePipeline().decode(
+                source: await session.makeSource(),
+                page: first,
+                maxPixelSize: 2_048
+            )
+            let decodeElapsed = seconds(decodeStart.duration(to: ContinuousClock.now))
+            let totalElapsed = seconds(totalStart.duration(to: ContinuousClock.now))
+            await session.close()
+
+            pageCount = book.pageCount
+            firstDimensions = "\(decoded.width)x\(decoded.height)"
+            if run > 0 {
+                scans.append(scanElapsed)
+                firstPages.append(decodeElapsed)
+                totals.append(totalElapsed)
+            }
+        }
+
+        let scanTiming = Timing(samples: scans)
+        let firstTiming = Timing(samples: firstPages)
+        let totalTiming = Timing(samples: totals)
+        print("archive.pages=\(pageCount)")
+        print("archive.size=\(bytes(archiveSize))")
+        print("open.scan.\(scanTiming.summary)")
+        print("open.first_page_decode.\(firstTiming.summary)")
+        print("open.to_first_page.\(totalTiming.summary)")
+        print("open.first_page_dimensions=\(firstDimensions)")
+        print("open.resident=\(bytes(residentMemoryBytes()))")
+    } catch {
+        print("MEASURE_ERROR=\(describe(error))")
+        exit(1)
+    }
+}
+
+private func measurePageTurns(path: String) async {
+    let url = URL(fileURLWithPath: path)
+    do {
+        let session = try ArchiveSession(url: url)
+        let book = await session.book
+        let source = await session.makeSource()
+        let pipeline = ImagePipeline()
+        var samples: [Double] = []
+        var decodedCount = 0
+
+        for round in 0..<5 {
+            for page in book.pages {
+                let start = ContinuousClock.now
+                _ = try await pipeline.decode(
+                    source: source,
+                    page: page,
+                    maxPixelSize: 2_048
+                )
+                let elapsed = seconds(start.duration(to: ContinuousClock.now))
+                if round > 0 {
+                    samples.append(elapsed)
+                }
+                decodedCount += 1
+            }
+        }
+        await session.close()
+
+        let timing = Timing(samples: samples)
+        print("page_turns.pages=\(book.pageCount)")
+        print("page_turns.decodes=\(decodedCount)")
+        print("page_turns.\(timing.summary)")
+        print("page_turns.resident=\(bytes(residentMemoryBytes()))")
+    } catch {
+        print("MEASURE_ERROR=\(describe(error))")
+        exit(1)
+    }
+}
+
+private func measureImageMemory(path: String) async throws {
+    let data = try Data(contentsOf: URL(fileURLWithPath: path))
+    let before = memorySnapshot()
+    let page = PageInfo(
+        pageNumber: 1,
+        source: PageSource(zipChain: [], entryName: URL(fileURLWithPath: path).lastPathComponent)
+    )
+
+    let pipeline = ImagePipeline()
+    let decoded = try await pipeline.decode(data: data, page: page, maxPixelSize: 2_048)
+    materialize(decoded.cgImage)
+    let after = memorySnapshot()
+
+    print("memory.source=\(bytes(UInt64(data.count)))")
+    print("memory.image=\(decoded.width)x\(decoded.height)")
+    print("memory.resident_before=\(bytes(before.resident))")
+    print("memory.resident_after=\(bytes(after.resident))")
+    print("memory.phys_footprint_before=\(bytes(before.footprint))")
+    print("memory.phys_footprint_after=\(bytes(after.footprint))")
+    print("memory.phys_footprint_peak=\(bytes(after.peak))")
+}
+
+private func measureOpenClose(path: String, count: Int, decodeFirstPage: Bool) async {
+    let url = URL(fileURLWithPath: path)
+    do {
+        let pipeline = ImagePipeline()
+        var snapshots: [MemorySnapshot] = []
+        let startMemory = memorySnapshot()
+        for index in 0..<count {
+            let session = try ArchiveSession(url: url)
+            let book = await session.book
+            if decodeFirstPage, let first = book.pages.first {
+                _ = try await pipeline.decode(
+                    source: await session.makeSource(),
+                    page: first,
+                    maxPixelSize: 2_048
+                )
+            }
+            await session.close()
+            if (index + 1) % 10 == 0 {
+                snapshots.append(memorySnapshot())
+            }
+        }
+        let endMemory = memorySnapshot()
+        let firstHalf = snapshots.prefix(snapshots.count / 2)
+        let secondHalf = snapshots.suffix(snapshots.count / 2)
+        let firstAverage = firstHalf.reduce(0) { $0 + $1.footprint } / UInt64(max(1, firstHalf.count))
+        let secondAverage = secondHalf.reduce(0) { $0 + $1.footprint } / UInt64(max(1, secondHalf.count))
+        print("open_close.count=\(count)")
+        print("open_close.resident_start=\(bytes(startMemory.resident))")
+        print("open_close.footprint_start=\(bytes(startMemory.footprint))")
+        for (index, value) in snapshots.enumerated() {
+            print("open_close.\((index + 1) * 10)=resident \(bytes(value.resident)) footprint \(bytes(value.footprint))")
+        }
+        print("open_close.resident_end=\(bytes(endMemory.resident))")
+        print("open_close.footprint_end=\(bytes(endMemory.footprint))")
+        print("open_close.peak_footprint=\(bytes(endMemory.peak))")
+        print("open_close.first_half_footprint_average=\(bytes(firstAverage))")
+        print("open_close.second_half_footprint_average=\(bytes(secondAverage))")
+    } catch {
+        print("MEASURE_ERROR=\(describe(error))")
+        exit(1)
+    }
+}
+
+private func measureOpenCloseSync(path: String, count: Int) {
+    let url = URL(fileURLWithPath: path)
+    let startMemory = memorySnapshot()
+    var snapshots: [MemorySnapshot] = []
+    for index in 0..<count {
+        autoreleasepool {
+            _ = try? ArchiveSession(url: url)
+        }
+        if (index + 1) % 10 == 0 {
+            snapshots.append(memorySnapshot())
+        }
+    }
+    let endMemory = memorySnapshot()
+    let firstHalf = snapshots.prefix(snapshots.count / 2)
+    let secondHalf = snapshots.suffix(snapshots.count / 2)
+    let firstAverage = firstHalf.reduce(0) { $0 + $1.footprint } / UInt64(max(1, firstHalf.count))
+    let secondAverage = secondHalf.reduce(0) { $0 + $1.footprint } / UInt64(max(1, secondHalf.count))
+    print("open_close_sync.count=\(count)")
+    print("open_close_sync.footprint_start=\(bytes(startMemory.footprint))")
+    for (index, value) in snapshots.enumerated() {
+        print("open_close_sync.\((index + 1) * 10)=resident \(bytes(value.resident)) footprint \(bytes(value.footprint))")
+    }
+    print("open_close_sync.footprint_end=\(bytes(endMemory.footprint))")
+    print("open_close_sync.peak_footprint=\(bytes(endMemory.peak))")
+    print("open_close_sync.first_half_footprint_average=\(bytes(firstAverage))")
+    print("open_close_sync.second_half_footprint_average=\(bytes(secondAverage))")
+}
+
+private func runCorruptSamples() async {
+    let root = URL(fileURLWithPath: "/tmp/comicsviewer2-corrupt-\(getpid())", isDirectory: true)
+    do {
+        try? FileManager.default.removeItem(at: root)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let jpeg = try makeJPEG(width: 120, height: 180, quality: 0.8)
+        let valid = try RawZipWriter.makeZip(entries: [
+            RawEntry(nameBytes: Data("page.jpg".utf8), data: jpeg, flags: 0, method: 0)
+        ])
+        let text = Data("not a zip archive".utf8)
+
+        var cases: [(String, Data)] = []
+        cases.append(("empty.zip", Data()))
+        var random = Data(count: 4_096)
+        random.withUnsafeMutableBytes { buffer in
+            arc4random_buf(buffer.baseAddress, buffer.count)
+        }
+        cases.append(("random.zip", random))
+        cases.append(("text.zip", text))
+        cases.append(("truncated.zip", valid.prefix(valid.count / 2)))
+
+        var centralBroken = valid
+        if let range = centralBroken.range(of: Data([0x50, 0x4b, 0x01, 0x02])) {
+            centralBroken[range.lowerBound] = 0
+        }
+        cases.append(("central-directory.zip", centralBroken))
+
+        var localBroken = valid
+        localBroken[0] = 0
+        cases.append(("local-header.zip", localBroken))
+
+        var crcBroken = valid
+        crcBroken[crcBroken.startIndex + 30 + "page.jpg".utf8.count] ^= 0xFF
+        cases.append(("crc.zip", crcBroken))
+
+        let encrypted = try RawZipWriter.makeZip(entries: [
+            RawEntry(nameBytes: Data("page.jpg".utf8), data: jpeg, flags: 0x0001, method: 0)
+        ])
+        cases.append(("encrypted.zip", encrypted))
+
+        cases.append(("no-images.zip", try RawZipWriter.makeZip(entries: [
+            RawEntry(nameBytes: Data("readme.txt".utf8), data: text, flags: 0, method: 0)
+        ])))
+
+        cases.append(("broken-nested.zip", try RawZipWriter.makeZip(entries: [
+            RawEntry(nameBytes: Data("inner.zip".utf8), data: text, flags: 0, method: 0)
+        ])))
+
+        print("corrupt.cases=\(cases.count)")
+        for (name, data) in cases {
+            let url = root.appendingPathComponent(name)
+            do {
+                try data.write(to: url)
+                let session = try ArchiveSession(url: url)
+                let book = await session.book
+                if name == "crc.zip", let first = book.pages.first {
+                    do {
+                        _ = try await session.pageData(for: first)
+                        print("corrupt.\(name)=UNEXPECTED_SUCCESS pages=\(book.pageCount)")
+                    } catch {
+                        print("corrupt.\(name)=PAGE_ERROR \(describe(error))")
+                    }
+                } else {
+                    print("corrupt.\(name)=UNEXPECTED_SUCCESS pages=\(book.pageCount)")
+                }
+                await session.close()
+            } catch {
+                print("corrupt.\(name)=ERROR \(describe(error))")
+            }
+        }
+        print("corrupt.crash=none")
+    } catch {
+        print("CORRUPT_SETUP_ERROR=\(describe(error))")
+        exit(1)
+    }
+}
+
+private func writeZip(at url: URL, entries: [(String, Data, CompressionMethod)]) {
+    do {
+        try? FileManager.default.removeItem(at: url)
+        let archive = try Archive(url: url, accessMode: .create)
+        for (name, data, compression) in entries {
+            try archive.addEntry(
+                with: name,
+                type: .file,
+                uncompressedSize: Int64(data.count),
+                compressionMethod: compression
+            ) { position, size in
+                let start = Int(position)
+                let end = min(start + size, data.count)
+                guard start <= end else { return Data() }
+                return data.subdata(in: start..<end)
+            }
+        }
+    } catch {
+        fputs("fixture write failed: \(describe(error))\n", stderr)
+    }
+}
+
+private struct MemorySnapshot {
+    let resident: UInt64
+    let footprint: UInt64
+    let peak: UInt64
+}
+
+private func memorySnapshot() -> MemorySnapshot {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(
+        MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size
+    )
+    let result = withUnsafeMutablePointer(to: &info) {
+        $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+    }
+    guard result == KERN_SUCCESS else {
+        return MemorySnapshot(resident: 0, footprint: 0, peak: 0)
+    }
+    return MemorySnapshot(
+        resident: info.resident_size,
+        footprint: info.phys_footprint,
+        peak: UInt64(max(0, info.ledger_phys_footprint_peak))
+    )
+}
+
+private func materialize(_ image: CGImage) {
+    let width = image.width
+    let height = image.height
+    guard let context = CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+    ) else {
+        return
+    }
+    context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
 }
 
 // MARK: - Environment
@@ -676,8 +1126,64 @@ private func makeJPEG(width: Int, height: Int, quality: Double) throws -> Data {
     return output as Data
 }
 
-private func makeSizedJPEG() throws -> Data {
-    let candidates: [(Int, Int, Double)] = [
+private func makePatternJPEG(width: Int, height: Int, quality: Double) throws -> Data {
+    let bytesPerRow = width * 4
+    guard let context = CGContext(
+        data: nil,
+        width: width,
+        height: height,
+        bitsPerComponent: 8,
+        bytesPerRow: bytesPerRow,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+    ) else {
+        throw BenchError.imageContext
+    }
+
+    let colors: [(CGFloat, CGFloat, CGFloat)] = [
+        (0.95, 0.90, 0.82),
+        (0.20, 0.25, 0.30),
+        (0.55, 0.65, 0.75),
+        (0.85, 0.80, 0.70)
+    ]
+    let bandHeight = 160
+    for (index, color) in colors.enumerated() {
+        context.setFillColor(red: color.0, green: color.1, blue: color.2, alpha: 1)
+        let start = index * bandHeight
+        if start < height {
+            context.fill(CGRect(x: 0, y: start, width: width, height: min(bandHeight, height - start)))
+        }
+    }
+    context.setFillColor(red: 0.1, green: 0.1, blue: 0.1, alpha: 1)
+    for x in stride(from: 0, to: width, by: 240) {
+        context.fill(CGRect(x: x, y: 0, width: 12, height: height))
+    }
+
+    guard let image = context.makeImage() else {
+        throw BenchError.imageContext
+    }
+
+    let output = NSMutableData()
+    guard let destination = CGImageDestinationCreateWithData(
+        output as CFMutableData,
+        UTType.jpeg.identifier as CFString,
+        1,
+        nil
+    ) else {
+        throw BenchError.imageDestination
+    }
+    CGImageDestinationAddImage(
+        destination,
+        image,
+        [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
+    )
+    guard CGImageDestinationFinalize(destination) else {
+        throw BenchError.imageDestination
+    }
+    return output as Data
+}
+
+private func makeSizedJPEG() throws -> Data {    let candidates: [(Int, Int, Double)] = [
         (1_400, 1_900, 0.62),
         (1_300, 1_800, 0.65),
         (1_500, 2_000, 0.58),

@@ -1,9 +1,9 @@
 # M1 実測メモ
 
 - 計測日：2026-11-19
-- 対象：M1-2「ZIPFoundation スパイク」（SPEC v0.4 §9.1 U-2、§5）
-- 状態：M1-2 時点。M1-6 でアプリ全体の受け入れ計測を追記する
-- 環境：macOS 27.2.1 / Xcode 27.2 / Swift 6.4.2（Swift 6 言語モード）/ arm64 / xcodegen 2.46.0
+- 対象：M1-2「ZIPFoundation スパイク」および M1-6「受け入れ確認と計測」（SPEC v0.7 §7、§5、§9.1 U-2）
+- 状態：M1-6 完了（VoiceOver の実読み上げのみユーザー確認待ち）
+- 環境：macOS 27.2.1（Build 26B131）/ Xcode 27.2（27B52）/ Swift 6.4.2（Swift 6 言語モード）/ arm64（Apple Silicon、32 GB）/ xcodegen 2.46.0 / Retina 2880 × 1864（表示スケール 2）
 - 依存：ZIPFoundation 0.9.20（revision `22787ffb59de99e5dc1fbfe80b19c97a904ad48d`、`project.yml` の `exactVersion` で固定）
 - フィクスチャ：`/tmp` 配下に生成し、計測後に削除した。個人パス・ホスト名は含めない
 
@@ -163,12 +163,12 @@ SPEC §5 との比較：
   - 中央ディレクトリを自前で読み、暗号化エントリを検出して個別に失敗扱いにする。
 - 先頭 4 KiB で JPEG の寸法が取れるため、M1-3 のヘッダ取得は 256 KiB 上限で十分に余裕がある。ただし形式によって必要バイト数が違うため、失敗時は上限内で全体を読むフォールバックを維持する。
 
-## 未確認事項
+## M1-2 時点の未確認事項（M1-6 で更新）
 
-- 4 GiB 超の実エントリ（承認済みの延期）。
-- 実際に暗号化された ZIP の挙動。今回はフラグだけを立てた合成エントリで確認した。
-- アプリ全体の起動時間、UI のページ移動、6000 × 9000 JPEG のメモリ、Retina、TCC、VoiceOver。M1-6 で確認する。
-- ZIPFoundation の書き込みで 70,000 エントリを作る時間（今回は読み取り検証用に最小 ZIP ライタで作成）。
+- 4 GiB 超の実エントリ（承認済みの延期。M1-6 でも未実施）。
+- 実際に暗号化された ZIP の挙動。M1-2 ではフラグだけを立てた合成エントリで確認した。M1-6 では `zip -P` の実暗号化 ZIP を開き、UI のシート表示まで確認した（下記）。
+- アプリ全体の起動時間、UI のページ移動、6000 × 9000 JPEG のメモリ、Retina、TCC は M1-6 で実測・確認した（下記）。VoiceOver の実読み上げのみユーザー確認待ち。
+- ZIPFoundation の書き込みで 70,000 エントリを作る時間（今回は読み取り検証用に最小 ZIP ライタで作成）。M1-6 でも未計測。
 - `pathEncoding` を使わずに `entry.path` だけで CP932 を読む方法（文字化けするため採用しない）。
 
 ## ブロッカー判定
@@ -178,3 +178,279 @@ SPEC §5 との比較：
 - 性能：**ブロッカーなし**。200 MB / 100 ページ相当の一覧・抽出・デコードは SPEC 目標に十分収まる。
 - ZIP64：**ブロッカーなし**。EOCD64・ロケータ・extra field を読める。
 - 暗号化エントリの扱い：**M1-3 の実装課題**。ZIPFoundation がエントリを列挙しないため、上記のどちらかの方針を決める必要がある。M1-2 の完了は妨げない。
+
+---
+
+# M1-6 受け入れ確認と計測
+
+## 実行コマンド
+
+```sh
+xcodegen generate
+
+xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 \
+  -configuration Debug -derivedDataPath .build build
+
+xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 \
+  -destination 'platform=macOS' -derivedDataPath .build test
+
+xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2Bench \
+  -configuration Release -derivedDataPath .build build
+
+# フィクスチャ生成（/tmp 配下。計測後に削除する）
+.build/Build/Products/Release/ComicsViewer2Bench --fixtures /tmp/comicsviewer2-m1-6
+
+# コアのオープンと 1 ページ目デコード
+.build/Build/Products/Release/ComicsViewer2Bench \
+  --open-timing /tmp/comicsviewer2-m1-6/acceptance-100pages.zip
+
+# コアのページ移動（抽出＋デコード）
+.build/Build/Products/Release/ComicsViewer2Bench \
+  --page-turns /tmp/comicsviewer2-m1-6/acceptance-100pages.zip
+
+# 6000 × 9000 JPEG のデコードメモリ
+.build/Build/Products/Release/ComicsViewer2Bench \
+  --memory /tmp/comicsviewer2-m1-6/large-6000x9000.jpg
+
+# 開閉 100 回（1 イテレーションごとに autorelease pool を破棄）
+.build/Build/Products/Release/ComicsViewer2Bench \
+  --open-close-sync /tmp/comicsviewer2-m1-6/launch.cbz --count 100
+
+# 破損 10 種
+.build/Build/Products/Release/ComicsViewer2Bench --corrupt-samples
+
+# Universal 2
+xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 \
+  -configuration Release -derivedDataPath .build \
+  ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO build
+```
+
+結果：
+
+- `ComicsViewer2` の Debug ビルド：成功
+- `ComicsViewer2` のテスト：成功（77 件 / 14 スイート、既存の 77 件を含む）
+- `ComicsViewer2Bench` の Release ビルド：成功
+- Universal 2 の Release ビルド：成功。`lipo -archs` は `x86_64 arm64`
+- x86_64 は Rosetta 2 上で起動し、`vmmap` で `X86-64 (translated)`、Open Recent からページ表示まで確認した
+
+## M1-6 フィクスチャ
+
+| 用途 | 作り方 | 規模 |
+| --- | --- | --- |
+| 起動・開閉用 | 4 ページの JPEG を deflate で格納 | `launch.cbz`、258 KiB、200 × 300 |
+| 200 MB / 100 ページ | 2.1 MB の JPEG 1 枚を 100 ページ分、deflate で格納 | `acceptance-100pages.zip`、211.4 MB、100 ページ、1400 × 1900 |
+| 大型画像 | 6000 × 9000 の JPEG を単一ページで格納 | `large-6000x9000.cbz`、13 KiB（JPEG は 1.3 MB） |
+| 表示確認 | 縦長 3 枚、横長 1 枚、正方形 1 枚、最終ページ 1 枚 | `layout.zip`、6 ページ |
+| 形式確認 | GIF / WebP / TIFF / アニメーション GIF / 未知拡張子 `.xyz` | `formats.zip`、5 ページ。`.bin` は既知の非画像拡張子として除外された |
+
+- 大型画像は単色帯と縞模様で生成したため JPEG が 1.3 MB と小さい。メモリは画素数（6000 × 9000）に対するデコードで測った。
+- フィクスチャはすべて `/tmp` 配下に生成し、計測後に削除した。
+
+## 起動時間
+
+アプリを終了し、1.5 秒待ってから `open -n` で起動し、AX で「ウインドウのタイトルがアーカイブを指し、ページ画像のアクセシビリティラベルが非空になるまで」をポーリングした。5 回の実測。
+
+| 起動条件 | 各回（秒） | 中央値 | p95 |
+| --- | --- | --- | --- |
+| `launch.cbz`（4 ページ） | 0.602 / 0.315 / 0.325 / 0.340 / 0.373 | 0.340 s | 0.602 s |
+| `acceptance-100pages.zip`（211.4 MB / 100 ページ） | 0.450 / 0.388 / 0.336 / 0.370 / 0.366 | 0.370 s | 0.450 s |
+
+- 目標は 1.5 秒。実測は目標内。
+- これはプロセスを終了して再起動した値で、OS のファイルキャッシュは purge していない（`sudo` が使えないため）。厳密な意味での再起動直後のコールド起動とは条件が異なる。
+- 1 回目の 0.602 秒が最も遅く、2 回目以降は 0.315〜0.373 秒だった。
+- 211.4 MB / 100 ページでも、起動から 1 ページ目表示まで 0.45 秒（p95）だった。
+
+## コアのオープンとページ移動
+
+### オープン（211.4 MB / 100 ページ）
+
+6 回実行し、最初の 1 回をウォームアップとして除外した 5 回の値。
+
+| 区間 | 中央値 | p95 | 最小 | 最大 |
+| --- | --- | --- | --- | --- |
+| 中央ディレクトリのスキャン＋100 エントリの一覧構築 | 0.844 ms | 0.856 ms | 0.816 ms | 0.856 ms |
+| 1 ページ目の抽出＋デコード（maxPixelSize 2048） | 18.678 ms | 21.024 ms | 18.375 ms | 21.024 ms |
+| オープン開始から 1 ページ目デコード完了まで | 19.523 ms | 21.842 ms | 19.221 ms | 21.842 ms |
+
+- デコード結果は 1400 × 1900。ベンチプロセスの常駐メモリは 90.9 MB。
+- 目標は「200 MB / 100 ページの 1 ページ目まで 2 秒」「ページ一覧 3 秒」。コア処理は目標内。
+- アプリ全体では、上記の起動計測（211.4 MB で 0.370 秒中央値 / 0.450 秒 p95）が UI を含む実測。
+
+### ページ移動（アプリ UI）
+
+`acceptance-100pages.zip` を開き、← キーを 30 回送り、AX のページ画像ラベルが変わるまでの時間を測った。1 回目は初回の先読みを含む。
+
+| 項目 | 実測 |
+| --- | --- |
+| 回数 | 30 回（1 → 31 ページ） |
+| 中央値 | 0.025 s（25 ms） |
+| p95 | 0.045 s（45 ms） |
+| 最小 / 最大 | 0.014 s / 0.099 s |
+| 1 回目 | 0.099 s |
+
+### ページ移動（コアのみ）
+
+100 ページを 5 周し、最初の 1 周をウォームアップとして除外した 400 回の抽出＋デコード。
+
+| 項目 | 実測 |
+| --- | --- |
+| デコード回数 | 500 回（計測対象 400 回） |
+| 中央値 | 18.889 ms |
+| p95 | 25.330 ms |
+| 最小 / 最大 | 17.532 ms / 50.942 ms |
+
+- 目標は p95 150 ms。アプリ UI の 45 ms、コアの 25.330 ms とも目標内。
+- コア計測後のベンチプロセスの常駐メモリは 367.8 MB だった。これは 1 つのプロセスで 500 回デコードした影響を含み、アプリの常駐メモリとは条件が異なる。
+
+## 6000 × 9000 JPEG のメモリ
+
+### ベンチ（1 枚を maxPixelSize 2048 でデコードし、CGContext に描画）
+
+| 項目 | 実測 |
+| --- | --- |
+| 入力 JPEG | 1.3 MB、6000 × 9000 |
+| デコード結果 | 1365 × 2048 |
+| 常駐メモリ（前 → 後） | 7.2 MB → 51.9 MB |
+| phys footprint（前 → 後） | 3.1 MB → 18 MB |
+| phys footprint ピーク | 44.8 MB |
+
+### アプリ（`large-6000x9000.cbz` を開いて 4 秒後）
+
+| 項目 | 実測 |
+| --- | --- |
+| RSS | 103.3 MB |
+| phys footprint | 32 MB |
+| phys footprint ピーク（プロセス起動から） | 57 MB |
+
+- 目標は常駐 250 MB / ピーク 400 MB。実測は目標内。
+- アプリのウインドウは 633 × 520 pt、ディスプレイは Retina（表示スケール 2）。ページは表示領域に合わせてダウンサンプルされる。
+
+## 開閉 100 回
+
+### アプリ UI
+
+`launch.cbz` を Open Recent から 100 回開いた（各回の間に 0.08 秒）。`footprint -p` の値。
+
+| 項目 | 前 | 後 |
+| --- | --- | --- |
+| phys footprint | 25 MB | 25 MB |
+| phys footprint ピーク | 27 MB | 29 MB |
+
+- 100 回の開閉で常駐は増えず、ピークも 29 MB に収まった。
+- 開閉のたびにページ位置が保存され、タイトルは同じアーカイブを指したままだった。
+
+### コア（1 イテレーションごとに autorelease pool を破棄）
+
+`--open-close-sync` で `launch.cbz` を 100 回、オープン＋スキャンした。
+
+| 項目 | 実測 |
+| --- | --- |
+| phys footprint 開始 | 1.7 MB |
+| 10 回目 | 2.5 MB |
+| 20〜100 回目 | 2.7 MB（横ばい） |
+| phys footprint 終了 / ピーク | 2.7 MB / 2.7 MB |
+| 常駐メモリ終了 | 11.3 MB |
+
+参考：同じ 100 回を 1 つの async タスク内で繰り返す `--open-close` では、phys footprint が 1.8 MB から 11.1 MB へ増えた（デコードなし）。1 イテレーションあたり約 0.08 MB で、autorelease pool がタスク終了まで破棄されないことによる増加と判断した。アプリのオープンは実行ループごとに pool が破棄されるため、UI の 100 回計測（25 MB → 25 MB）をリーク判定に使う。コアの計測は `--open-close-sync` の横ばいを根拠とする。
+
+## 破損サンプル 10 種
+
+| サンプル | 結果 |
+| --- | --- |
+| 空ファイル | `ArchiveError.cannotOpen` |
+| ランダムバイト | `ArchiveError.cannotOpen` |
+| ZIP でないテキスト | `ArchiveError.cannotOpen` |
+| 先頭半分に切り詰め | `ArchiveError.cannotOpen` |
+| 中央ディレクトリのシグネチャ破壊 | `ArchiveError.cannotOpen` |
+| ローカルヘッダのシグネチャ破壊 | `ArchiveError.noImages` |
+| CRC 不一致（保存エントリのデータ 1 バイトを破壊） | オープンは成功。ページ取得で `ArchiveError.checksumMismatch("page.jpg")` |
+| 暗号化フラグ付きエントリ | `ArchiveError.encrypted` |
+| 画像なし（テキストのみ） | `ArchiveError.noImages` |
+| 壊れたネスト zip | `ArchiveError.noImages`（壊れた内側を読み飛ばす） |
+
+- 10 種すべてでクラッシュしなかった（`corrupt.crash=none`）。
+- 実暗号化 ZIP（`zip -P`）をアプリで開くと、シートに「The archive contains encrypted entries.」が表示された。
+
+## ローカライズ
+
+- String Catalog は 27 キー。開発言語は en、ja を追加した。ビルド後の `ja.lproj/Localizable.strings` に 27 キーが入ることを確認した。
+- `-AppleLanguages '(en)'` / `'(ja)'` と `-AppleLocale` を付けて起動し、次を確認した。
+  - 英語：File / Open… / Open Recent / Delete All / About ComicsViewer2 / Quit ComicsViewer2、オープン失敗シート、ステータス行。
+  - 日本語：ファイル / 開く… / 最近開いたファイル / すべて削除 / ComicsViewer2 について / ComicsViewer2 を終了、シート「アーカイブを開けません」、ステータス「画像をデコードできません: bad.jpg」。
+- `ArchiveError` は Core の型のままにし、UI 側の `L10n` で文言に変換した。
+- ページ位置・最近ファイルなどの設定値はローカライズしない。
+
+## アクセシビリティ
+
+AX API で取得した値（英語 / 日本語）：
+
+| 要素 | 英語 | 日本語 |
+| --- | --- | --- |
+| ページ画像 | `Page 1 of 2` | `全 2 ページ中 1 ページ目` |
+| スライダー | ラベル `Page`、値の説明 `1 / 2` | ラベル `ページ`、値の説明 `1 / 2` |
+| ページ番号 | ラベル `Page number`、値 `1 / 2` | ラベル `ページ番号`、値 `1 / 2` |
+
+- キーボードだけで、←（次ページ）、→（前ページ）、↓（次のページセット）、↑（前のページセット）、Cmd+O（開くパネル）、Cmd+Q（終了）を確認した。
+- ページ 1 で →、最終ページで ← を押しても移動しない（端で停止）ことを確認した。
+- VoiceOver の実際の読み上げは自動化できないため、**ユーザー確認待ち**。上記は AX ツリーのラベルと値の確認まで。
+
+## エラー表示
+
+| ケース | 表示 | 確認方法 |
+| --- | --- | --- |
+| ZIP でないファイル | シート「Could not open archive / The archive could not be opened.」 | 起動引数で開く |
+| 壊れた zip（切り詰め） | シート「Could not open archive」 | 起動引数で開く |
+| 画像なし | シート「The archive contains no images.」 | 起動引数で開く |
+| 暗号化 ZIP | シート「The archive contains encrypted entries.」 | 起動引数で開く |
+| ページのデコード失敗 | ステータス行「The image could not be decoded: bad.jpg」 | 混合アーカイブでページ移動 |
+| CRC 不一致 | ステータス行「The entry checksum does not match: 1.jpg」 | 保存エントリの 1 バイトを破壊 |
+| ページエラーの解除 | 壊れたページから正常ページへ戻すとステータス行が消える | 混合アーカイブ |
+| オープンエラーの解除 | OK でシートを閉じ、Open Recent から正常なアーカイブを開くとシートが残らない | 手動 |
+
+- オープン失敗時は直前のアーカイブと表示を維持する（`ViewerModel` の自動テストで確認）。
+- シート表示中はキーボードのページ移動を処理しない。
+
+## 見た目・環境
+
+- アイコン：`Assets.xcassets/AppIcon.appiconset` に 16〜512 の 1x / 2x があり、ビルド後の `AppIcon.icns` が生成される。Dock と Finder の Quick Look でアイコンを確認した。
+- ライト / ダーク：システムの外観を切り替えて、両方でウインドウ、スライダー、ステータス行が読めることを確認した。
+- Retina：ディスプレイは 2880 × 1864（表示スケール 2）。ページ画像は表示サイズにダウンサンプルされ、スクリーンショット上で破綻がないことを確認した。
+- TCC：デスクトップ上のテスト用アーカイブを開くと、macOS の「デスクトップ」フォルダへのアクセス確認ダイアログが表示された。表示後に読み込みが完了した。回避実装は行っていない。これは OS の挙動として記録する。
+  - `/tmp` のフィクスチャでは TCC ダイアログは出なかった。
+  - ユーザーの環境や TCC の既存設定によって、ダイアログの有無は変わる。**ユーザー確認待ち**。
+
+## 受け入れ #1〜#23
+
+| SPEC # | 結果 | 根拠・備考 |
+| --- | --- | --- |
+| 1 | 確認済み | Debug / Release / Universal 2 のビルド成功。Bundle ID は `net.wizard-limit.comicsviewer2`。テストは 77 件成功。arm64 で起動。x86_64 は Rosetta 上で起動しページ表示まで確認 |
+| 2 | 確認済み | タイトルが `ComicsViewer2 - <絶対パス><ページ内パス>` になることを AX と目視で確認 |
+| 3 | 自動テストで確認済み | 辞書順、サブディレクトリ、ネスト挿入、深さ 4、`.cbz` 非再帰（M1-3 のテスト） |
+| 4 | 自動テスト＋目視 | 縦長 2 ページが見開きになり、現在ページが右、次ページが左（2｜1）になることを確認 |
+| 5 | 自動テストで確認済み | 横長・正方形・最終ページは単独（M1-3/M1-4 のテスト） |
+| 6 | 確認済み | 左半分クリックで次のページセット（1 → 3 / 6）、右半分クリックで前（3 → 1 / 6） |
+| 7 | 確認済み | ← → ↑ ↓ の移動と端での停止。Cmd+O / Cmd+Q も確認 |
+| 8 | 自動テスト＋目視 | ページ 1 でスライダーのつまみが右端。値の反転マッピングのテストあり |
+| 9 | 確認済み | 未オープン時は「— / —」でスライダー無効 |
+| 10 | 自動テスト＋M1-5 の手動確認 | 最近 20 件、重複先頭、絶対パス、21 件目で最古削除。M1-6 では絶対パスの表示を再確認 |
+| 11 | 自動テスト＋M1-5 の手動確認 | Delete All で履歴とページ位置を削除し、再起動後も復活しない |
+| 12 | 確認済み | `launch.cbz` を再度開くと前回の 3 / 4 ページが復元された。範囲外は 1 ページ目（自動テスト） |
+| 13 | 自動テスト＋M1-5 の手動確認 | ウインドウ位置・サイズの復元と画面外のクランプ |
+| 14 | 確認済み | 壊れた zip / ZIP でない / 画像なし / 暗号化のシート。直前の表示維持は自動テスト |
+| 15 | 自動テストで確認済み | 壊れたネスト zip を読み飛ばす |
+| 16 | 確認済み | デコード失敗と CRC 不一致でステータス行を表示し、閲覧を継続。正常ページに戻すと消える |
+| 17 | 自動テストで確認済み | CP932 名と UTF-8 フラグ付き名の両方（M1-2/M1-3） |
+| 18 | 確認済み（実測） | 起動 0.340 s / 211.4 MB で 0.370 s、ページ移動 p95 45 ms（アプリ UI）、常駐 103.3 MB / ピーク 57 MB（6000 × 9000）。Retina で表示確認 |
+| 19 | 確認済み | 英語 / 日本語のメニュー、シート、ステータス、アクセシビリティラベル |
+| 20 | 一部ユーザー確認待ち | AX ラベルとキーボード操作は確認済み。VoiceOver の実読み上げはユーザー確認待ち |
+| 21 | コードレビューで確認済み | ネットワーク API なし。ファイルの書き込みは行わず、設定は `UserDefaults` のみ。Sandbox なし・entitlements なし |
+| 22 | 確認済み | 破損 10 種でクラッシュなし。アプリの開閉 100 回で phys footprint 25 MB → 25 MB |
+| 23 | 確認済み | JPG は自動テスト。GIF / TIFF / WebP / アニメーション GIF（1 コマ目）/ 未知拡張子 `.xyz` を手動で表示。`.bin` は既知の非画像拡張子として除外 |
+
+## M1-6 終了時の未確認事項
+
+- VoiceOver の実際の読み上げ（ユーザー確認待ち）。AX のラベル・値とキーボード操作までは確認済み。
+- 4 GiB 超の ZIP エントリの実データ読み取り（M1-2 から延期。M1-6 でも未実施）。
+- 厳密なコールド起動（OS のファイルキャッシュを purge した状態）。`sudo` が使えないため、プロセス終了後の再起動で計測した。
+- ZIPFoundation で 70,000 エントリを書き込む時間（読み取り検証のみ）。
+- TCC ダイアログの表示・許可は OS とユーザー設定に依存する。今回の環境では表示され、表示後に読み込みが完了した。

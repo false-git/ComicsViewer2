@@ -5,7 +5,7 @@
 - ビルド／テスト：`xcodegen generate` → `xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 build` / `test`（M1-1 で実行確認して確定）
 - 依存：ZIPFoundation 0.9.20（0.9 系の最新タグを確認済み）。SPM の `exactVersion` で固定
 - 作成日：2026-11-19
-- 状態：承認済み（2026-11-19）
+- 状態：M1-6 完了（VoiceOver の実読み上げのみユーザー確認待ち）
 - 作業ブランチ：`m1`（`main` から作成）
 - 参考：`docs/SPEC.md`、`AGENTS.md`、既存プロジェクト madobe の `docs/PLAN-M8.md`（章立ての参考）
 
@@ -432,3 +432,4 @@ M1-1 で `AGENTS.md` のコマンドを実際に実行し、`-destination` や `
 | --- | --- | --- | --- |
 | 2026-11-19 | v0.1 | 初版。SPEC v0.3 に基づく M1 の段階・決定・テスト・リスクを策定 | M1 の実装開始前に、生成方法と検証順序を確定するため |
 | 2026-11-19 | v0.2 | 承認済み。M1-2 の 4 GiB 超の実体作成を必要時まで延期し、ZIP64 メタデータと 70,000 エントリの検証に変更。xcodegen / bench / AGENTS 追記 / 開発言語 en の未決を解決済みに更新 | 承認内容をプランに反映し、M1-1 を開始できる状態にするため |
+| 2026-11-19 | v0.3 | M1-6 完了。受け入れ #1〜#23 の確認結果と実測値を `docs/MEASURE-M1.md` に記録。VoiceOver の実読み上げのみユーザー確認待ち | M1 の受け入れ確認を完了し、未確認事項を明示するため |

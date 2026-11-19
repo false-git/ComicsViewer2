@@ -148,7 +148,7 @@ final class ViewerModel: ObservableObject {
     func openRecent(path: String) async {
         let normalized = RecentFilesStore.normalize(path)
         guard FileManager.default.fileExists(atPath: normalized) else {
-            openErrorMessage = "The file no longer exists."
+            openErrorMessage = L10n.missingRecentFile()
             recentFilesStore.remove(path: normalized)
             recentFiles = recentFilesStore.paths
             return
@@ -450,10 +450,6 @@ final class ViewerModel: ObservableObject {
     }
 
     private static func message(for error: Error) -> String {
-        if let archiveError = error as? ArchiveError,
-           let description = archiveError.errorDescription {
-            return description
-        }
-        return error.localizedDescription
+        L10n.errorMessage(for: error)
     }
 }

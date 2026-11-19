@@ -12,11 +12,21 @@ struct PageCanvasView: View {
                 Color(nsColor: .windowBackgroundColor)
 
                 if let page = model.displayImage {
-                    Image(decorative: page.cgImage, scale: 1, orientation: .up)
+                    let image = NSImage(
+                        cgImage: page.cgImage,
+                        size: NSSize(width: page.width, height: page.height)
+                    )
+                    Image(nsImage: image)
                         .resizable()
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .accessibilityLabel(Text(
+                            L10n.pageAccessibilityLabel(
+                                current: model.currentPage,
+                                total: model.maxPage
+                            )
+                        ))
                 } else if !model.hasBook {
                     emptyState
                 }
