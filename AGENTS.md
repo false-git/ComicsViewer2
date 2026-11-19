@@ -35,6 +35,14 @@
 - GUI の体感確認、実機での操作確認、外部サービス上での確認など、自分で実行できない確認は、実施済みにせず「ユーザー確認待ち」として報告してください。
 - `docs/` に個人のパス、ホスト名、共有名、秘密情報を書かないでください。例が必要な場合は `/path/to/project` を使い、計測対象は「1万件の画像フォルダ」のように規模と種別だけで表します。
 
+### 3.1 テストとユーザー設定
+
+- 手動テスト・UI テストでアプリを起動するときは、必ず
+  `Tools/with-user-defaults.sh -- <コマンド...>` 経由で起動してください。
+  標準の `net.wizard-limit.comicsviewer2` ドメインを退避・復元し、最近ファイルやページ位置を上書きしないためです。
+- 単体テストは `UserDefaults(suiteName:)` のみを使い、標準ドメインを変更しないでください。
+- テスト用の suite は終了時に `removePersistentDomain` で削除してください。
+
 ## 4. プランと仕様
 
 - 新しいマイルストーンでは、実装の前に `docs/PLAN-M*.md` を作成し、ユーザーの承認を得てから着手します。
@@ -57,5 +65,6 @@
 - [ ] `xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 -destination 'platform=macOS' -derivedDataPath .build test` が成功した
 - [ ] 変更をこの段階の範囲に限定した
 - [ ] この段階の成果物だけをコミットした
+- [ ] 手動テストを `Tools/with-user-defaults.sh -- ...` 経由で行った
 - [ ] 報告に「満たした条件 / 未確認・未達 / 実測値」を書いた
 - [ ] 次の段階へ進まず、止まった
