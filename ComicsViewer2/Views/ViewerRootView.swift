@@ -5,12 +5,15 @@ struct ViewerRootView: View {
     @ObservedObject var model: ViewerModel
     @StateObject private var frameStore = WindowFrameStore()
 
+    @State private var isSliderVisible = false
+    @State private var hideSliderTask: Task<Void, Never>?
+
     var body: some View {
-        VStack(spacing: 0) {
-            PageCanvasView(model: model)
-            PageSliderView(model: model)
-            if let message = model.pageError {
-                StatusBarView(message: message)
+        Group {
+            if frameStore.isFullScreen {
+                fullScreenContent
+            } else {
+                windowedContent
             }
         }
         .frame(minWidth: 480, minHeight: 360)
@@ -53,6 +56,10 @@ struct ViewerRootView: View {
         } message: {
             Text(model.openErrorMessage ?? "")
         }
+        .onChange(of: frameStore.isFullScreen) { _, _ in
+            hideSliderTask?.cancel()
+            isSliderVisible = false
+        }
         .onReceive(NotificationCenter.default.publisher(
             for: NSApplication.willTerminateNotification
         )) { _ in
@@ -65,6 +72,88 @@ struct ViewerRootView: View {
                 await model.open(url: URL(fileURLWithPath: path))
             }
             #endif
+        }
+    }
+
+    private var windowedContent: some View {
+        VStack(spacing: 0) {
+            PageCanvasView(model: model)
+            PageSliderView(model: model)
+            if let message = model.pageError {
+                StatusBarView(message: message)
+            }
+        }
+    }
+
+    private var fullScreenContent: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .bottom) {
+                PageCanvasView(model: model)
+
+                VStack(spacing: 0) {
+                    if let message = model.pageError {
+                        StatusBarView(message: message)
+                    }
+
+                    if isSliderVisible {
+                        PageSliderView(model: model)
+                            .frame(maxWidth: .infinity)
+                            .background(
+                                .ultraThinMaterial,
+                                in: RoundedRectangle(cornerRadius: 8)
+                            )
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 10)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.2), value: isSliderVisible)
+            }
+            .onContinuousHover { phase in
+                handleHover(phase, viewHeight: geometry.size.height)
+            }
+        }
+    }
+
+    private func handleHover(_ phase: HoverPhase, viewHeight: CGFloat) {
+        guard frameStore.isFullScreen else { return }
+
+        switch phase {
+        case .active(let location):
+            let shouldShow = FullScreenChromeVisibility.shouldShowSlider(
+                isFullScreen: true,
+                pointerY: location.y,
+                viewHeight: viewHeight
+            )
+            if shouldShow {
+                showSlider()
+            } else {
+                scheduleHideSlider()
+            }
+        case .ended:
+            scheduleHideSlider()
+        @unknown default:
+            scheduleHideSlider()
+        }
+    }
+
+    private func showSlider() {
+        hideSliderTask?.cancel()
+        guard !isSliderVisible else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isSliderVisible = true
+        }
+    }
+
+    private func scheduleHideSlider() {
+        guard isSliderVisible else { return }
+        hideSliderTask?.cancel()
+        hideSliderTask = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                isSliderVisible = false
+            }
         }
     }
 

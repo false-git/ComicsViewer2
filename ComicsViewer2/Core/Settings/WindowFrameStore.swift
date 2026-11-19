@@ -50,6 +50,8 @@ struct WindowFrame: Equatable, Sendable {
 
 @MainActor
 final class WindowFrameStore: ObservableObject {
+    @Published private(set) var isFullScreen = false
+
     private let settings: SettingsStore
     private weak var window: NSWindow?
     private var observers: [NSObjectProtocol] = []
@@ -66,6 +68,8 @@ final class WindowFrameStore: ObservableObject {
 
         self.window = window
         window.isRestorable = false
+        window.collectionBehavior.insert(.fullScreenPrimary)
+        isFullScreen = window.styleMask.contains(.fullScreen)
         _ = window.setFrameAutosaveName("")
 
         if let saved = settings.windowFrame {
@@ -109,6 +113,7 @@ final class WindowFrameStore: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.isFullScreen = true
                 self?.saveTask?.cancel()
             }
         })
@@ -118,6 +123,7 @@ final class WindowFrameStore: ObservableObject {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.isFullScreen = false
                 self?.scheduleSave()
             }
         })
@@ -128,6 +134,7 @@ final class WindowFrameStore: ObservableObject {
         saveTask = nil
         frameApplyTask?.cancel()
         frameApplyTask = nil
+        isFullScreen = false
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
         }
