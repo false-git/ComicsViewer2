@@ -9,9 +9,10 @@
 - 実装は `docs/PLAN-M*.md` に書かれた段階（M1-1、M1-2、…）を単位として進めます。
 - 1つの段階が終わったら、必ずその段階で止めてください。次の段階へは、ユーザーの指示があるまで進まないでください。
 - 段階の終了時は、次をすべて満たしてから報告します。
-  - ビルドとテストが通っている（`xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 build` と `xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 test`）
+  - ビルドとテストが通っている（`xcodegen generate` → `xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 -configuration Debug -derivedDataPath .build build` と `xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 -destination 'platform=macOS' -derivedDataPath .build test`）
   - その段階の成果物だけをコミットしている（コミットメッセージは `M1-1: 〜` の形式）
-- 上記のビルド／テストコマンドは、M1 でプロジェクト骨格を作った時点で実行確認して確定する。
+- このリポジトリは xcodegen（2.46.0）を使う。ビルド前に `xcodegen generate` を実行する。
+- 上記のビルド／テストコマンドは、2026-11-19 に実行確認して確定した。
 - 報告には次の3点を含めてください。
   - プランの完了条件のうち、満たしたもの
   - 満たしていないもの・未確認のもの（理由も含める）
@@ -50,8 +51,9 @@
 ## 付録：段階完了チェックリスト
 
 - [ ] プランの完了条件をすべて確認した
-- [ ] `xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 build` が成功した
-- [ ] `xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 test` が成功した
+- [ ] `xcodegen generate` が成功した
+- [ ] `xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 -configuration Debug -derivedDataPath .build build` が成功した
+- [ ] `xcodebuild -project ComicsViewer2.xcodeproj -scheme ComicsViewer2 -destination 'platform=macOS' -derivedDataPath .build test` が成功した
 - [ ] 変更をこの段階の範囲に限定した
 - [ ] この段階の成果物だけをコミットした
 - [ ] 報告に「満たした条件 / 未確認・未達 / 実測値」を書いた
