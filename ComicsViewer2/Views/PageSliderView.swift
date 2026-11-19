@@ -4,7 +4,7 @@ struct PageSliderView: View {
     @ObservedObject var model: ViewerModel
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Slider(
                 value: Binding(
                     get: {
@@ -23,11 +23,13 @@ struct PageSliderView: View {
                 step: 1
             )
             .labelsHidden()
+            .controlSize(.small)
             .disabled(!model.isSliderEnabled)
             .accessibilityLabel("Page")
             .accessibilityValue(model.pageNumberText)
 
             Text(model.pageNumberText)
+                .font(.callout)
                 .monospacedDigit()
                 .foregroundStyle(model.hasBook ? .primary : .secondary)
                 .frame(minWidth: 70, alignment: .trailing)
@@ -35,6 +37,6 @@ struct PageSliderView: View {
                 .accessibilityValue(model.pageNumberText)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.vertical, 2)
     }
 }
