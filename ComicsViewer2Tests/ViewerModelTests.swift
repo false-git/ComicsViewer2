@@ -292,3 +292,130 @@ struct ViewerModelTests {
         #expect(context.settings.pagePositions[book.archivePath] == 2)
     }
 }
+
+private actor OpenerGate {
+    private(set) var count = 0
+    private var continuations: [CheckedContinuation<ArchiveSource, Error>] = []
+
+    func open(url: URL) async throws -> ArchiveSource {
+        count += 1
+        return try await withCheckedThrowingContinuation { continuation in
+            continuations.append(continuation)
+        }
+    }
+
+    func waitForCount(_ expected: Int) async {
+        while count < expected {
+            await Task.yield()
+        }
+    }
+
+    func resolve(_ source: ArchiveSource, at index: Int) {
+        let continuation = continuations.remove(at: index)
+        continuation.resume(returning: source)
+    }
+
+    func fail(_ error: Error, at index: Int) {
+        let continuation = continuations.remove(at: index)
+        continuation.resume(throwing: error)
+    }
+}
+
+@Suite("Open state")
+@MainActor
+struct OpenStateTests {
+    private func source(path: String) throws -> ArchiveSource {
+        let jpeg = try ImageFixtureBuilder.jpeg(width: 64, height: 96)
+        let page = PageInfo(
+            pageNumber: 1,
+            source: PageSource(zipChain: [], entryName: "1.jpg")
+        )
+        let book = ComicBook(
+            archivePath: path,
+            archiveName: URL(fileURLWithPath: path).lastPathComponent,
+            pages: [page]
+        )
+        return ArchiveSource(
+            book: book,
+            pageData: { _ in jpeg },
+            pagePrefix: { _, limit in Data(jpeg.prefix(limit)) }
+        )
+    }
+
+    @Test("isOpening is true while opening and false after success")
+    func openingSuccess() async throws {
+        let context = SettingsTestContext()
+        let gate = OpenerGate()
+        let model = ViewerModel(
+            opener: { url in try await gate.open(url: url) },
+            settings: context.settings
+        )
+        let source = try source(path: "/tmp/opening-good.zip")
+
+        let task = Task { await model.open(url: URL(fileURLWithPath: "/tmp/opening-good.zip")) }
+        await gate.waitForCount(1)
+        #expect(model.isOpening)
+
+        await gate.resolve(source, at: 0)
+        await task.value
+
+        #expect(model.isOpening == false)
+        #expect(model.book?.archivePath == "/tmp/opening-good.zip")
+        #expect(model.openErrorMessage == nil)
+    }
+
+    @Test("isOpening is false after a failure")
+    func openingFailure() async throws {
+        let context = SettingsTestContext()
+        let gate = OpenerGate()
+        let model = ViewerModel(
+            opener: { url in try await gate.open(url: url) },
+            settings: context.settings
+        )
+
+        let task = Task { await model.open(url: URL(fileURLWithPath: "/tmp/opening-bad.zip")) }
+        await gate.waitForCount(1)
+        #expect(model.isOpening)
+
+        await gate.fail(ArchiveError.cannotOpen, at: 0)
+        await task.value
+
+        #expect(model.isOpening == false)
+        #expect(model.openErrorMessage != nil)
+        #expect(model.isLoading == false)
+    }
+
+    @Test("A superseded open does not clear the newest open state")
+    func openingLatestWins() async throws {
+        let context = SettingsTestContext()
+        let gate = OpenerGate()
+        let model = ViewerModel(
+            opener: { url in try await gate.open(url: url) },
+            settings: context.settings
+        )
+        let first = try source(path: "/tmp/first.zip")
+        let second = try source(path: "/tmp/second.zip")
+
+        let firstTask = Task {
+            await model.open(url: URL(fileURLWithPath: "/tmp/first.zip"))
+        }
+        await gate.waitForCount(1)
+        let secondTask = Task {
+            await model.open(url: URL(fileURLWithPath: "/tmp/second.zip"))
+        }
+        await gate.waitForCount(2)
+        #expect(model.isOpening)
+
+        // The second open finishes first.
+        await gate.resolve(second, at: 1)
+        await secondTask.value
+        #expect(model.book?.archivePath == "/tmp/second.zip")
+        #expect(model.isOpening == false)
+
+        // The first open is now stale and must not replace the second.
+        await gate.resolve(first, at: 0)
+        await firstTask.value
+        #expect(model.book?.archivePath == "/tmp/second.zip")
+        #expect(model.isOpening == false)
+    }
+}

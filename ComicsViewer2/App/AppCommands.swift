@@ -14,12 +14,14 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Open…") {
                 ArchiveOpenPanel.choose { url in
+                    let panelCompletedAt = ContinuousClock.now
                     Task {
-                        await model.open(url: url)
+                        await model.open(url: url, panelCompletedAt: panelCompletedAt)
                     }
                 }
             }
             .keyboardShortcut("o", modifiers: .command)
+            .disabled(model.isOpening)
 
             Menu("Open Recent") {
                 ForEach(model.recentFiles, id: \.self) { path in
@@ -33,9 +35,9 @@ struct AppCommands: Commands {
                 Button("Delete All") {
                     model.deleteAllRecentFiles()
                 }
-                .disabled(model.recentFiles.isEmpty)
+                .disabled(model.recentFiles.isEmpty || model.isOpening)
             }
-            .disabled(model.recentFiles.isEmpty)
+            .disabled(model.recentFiles.isEmpty || model.isOpening)
         }
 
         CommandGroup(replacing: .appTermination) {

@@ -13,31 +13,48 @@ public actor ArchiveSession {
     private let limits: Limits
     private var nestedCache = NestedArchiveCache()
 
-    public init(url: URL, limits: Limits = .default) throws {
+    public init(
+        url: URL,
+        limits: Limits = .default,
+        onTiming: (@Sendable (String, Duration) -> Void)? = nil
+    ) throws {
         let standardizedURL = url.standardizedFileURL
+        let clock = ContinuousClock()
 
+        func report(_ stage: String, since start: ContinuousClock.Instant) {
+            onTiming?(stage, start.duration(to: clock.now))
+        }
+
+        let inspectStart = clock.now
         let directoryInfo: CentralDirectoryInfo
         do {
             directoryInfo = try CentralDirectoryInspector.inspect(url: standardizedURL)
         } catch {
+            report("inspect", since: inspectStart)
             throw ArchiveError.cannotOpen
         }
+        report("inspect", since: inspectStart)
         guard !directoryInfo.containsEncryptedEntry else {
             throw ArchiveError.encrypted
         }
 
+        let archiveStart = clock.now
         let archive: Archive
         do {
             archive = try Archive(url: standardizedURL, accessMode: .read)
         } catch {
+            report("archive", since: archiveStart)
             throw ArchiveError.cannotOpen
         }
+        report("archive", since: archiveStart)
 
+        let scanStart = clock.now
         let scanner = ArchiveScanner(limits: limits)
         let sources = try scanner.scan(
             archive: archive,
             centralDirectoryInfo: directoryInfo
         )
+        report("scan", since: scanStart)
         guard !sources.isEmpty else {
             throw ArchiveError.noImages
         }

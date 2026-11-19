@@ -5,6 +5,15 @@ struct CentralDirectoryEntry: Sendable, Equatable {
     let generalPurposeFlags: UInt16
     let compressionMethod: UInt16
     let uncompressedSize: UInt64
+    let externalFileAttributes: UInt32
+
+    var isDirectory: Bool {
+        if nameBytes.last == 0x2F {
+            return true
+        }
+        let unixMode = (externalFileAttributes >> 16) & 0xFFFF
+        return (unixMode & 0xF000) == 0x4000
+    }
 
     var isEncrypted: Bool {
         (generalPurposeFlags & 0x0001) != 0
@@ -107,6 +116,7 @@ enum CentralDirectoryInspector {
             let flags = readU16(data, offset + 8)
             let method = readU16(data, offset + 10)
             let uncompressedSize = readU32(data, offset + 24)
+            let externalFileAttributes = readU32(data, offset + 38)
             let nameLength = Int(readU16(data, offset + 28))
             let extraLength = Int(readU16(data, offset + 30))
             let commentLength = Int(readU16(data, offset + 32))
@@ -122,7 +132,8 @@ enum CentralDirectoryInspector {
                     nameBytes: data.subdata(in: nameStart..<(nameStart + nameLength)),
                     generalPurposeFlags: flags,
                     compressionMethod: method,
-                    uncompressedSize: UInt64(uncompressedSize)
+                    uncompressedSize: UInt64(uncompressedSize),
+                    externalFileAttributes: externalFileAttributes
                 )
             )
             offset = entryEnd

@@ -5,6 +5,7 @@ struct PageCanvasView: View {
     @ObservedObject var model: ViewerModel
 
     @Environment(\.displayScale) private var displayScale
+    @State private var isProgressVisible = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -27,7 +28,7 @@ struct PageCanvasView: View {
                                 total: model.maxPage
                             )
                         ))
-                } else if !model.hasBook {
+                } else if !model.hasBook && !model.isLoading {
                     emptyState
                 }
 
@@ -44,8 +45,8 @@ struct PageCanvasView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
 
-                if model.isLoading {
-                    DelayedProgressView()
+                if model.isLoading && isProgressVisible {
+                    LoadingBadge()
                 }
             }
             .onAppear {
@@ -56,6 +57,15 @@ struct PageCanvasView: View {
             }
             .onChange(of: displayScale) { _, _ in
                 updateViewport(geometry.size)
+            }
+            .task(id: model.isLoading) {
+                guard model.isLoading else {
+                    isProgressVisible = false
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                isProgressVisible = true
             }
         }
     }
@@ -80,22 +90,19 @@ struct PageCanvasView: View {
     }
 }
 
-struct DelayedProgressView: View {
-    @State private var isVisible = false
-
+struct LoadingBadge: View {
     var body: some View {
-        Group {
-            if isVisible {
-                ProgressView()
-                    .controlSize(.large)
-                    .padding(14)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
-            }
+        HStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.small)
+            Text("Loading…")
+                .font(.callout)
         }
-        .task {
-            try? await Task.sleep(for: .seconds(1))
-            guard !Task.isCancelled else { return }
-            isVisible = true
-        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text("Loading"))
+        .allowsHitTesting(false)
     }
 }

@@ -11,6 +11,7 @@ final class ViewerModel: ObservableObject {
     @Published private(set) var pageSet = PageSet.empty
     @Published private(set) var displayImage: DecodedPage?
     @Published private(set) var isLoading = false
+    @Published private(set) var isOpening = false
     @Published private(set) var pageError: String?
     @Published private(set) var openErrorMessage: String?
     @Published private(set) var recentFiles: [String]
@@ -50,7 +51,9 @@ final class ViewerModel: ObservableObject {
 
     static func defaultOpener(url: URL) async throws -> ArchiveSource {
         let session = try await Task.detached(priority: .userInitiated) {
-            try ArchiveSession(url: url)
+            try ArchiveSession(url: url, onTiming: { stage, duration in
+                OpenTiming.log("archive.\(stage)", duration)
+            })
         }.value
         return await session.makeSource()
     }
@@ -104,20 +107,48 @@ final class ViewerModel: ObservableObject {
         }
     }
 
-    func open(url: URL) async {
+    func open(
+        url: URL,
+        panelCompletedAt: ContinuousClock.Instant? = nil
+    ) async {
+        let clock = ContinuousClock()
+        let totalStart = clock.now
+        let totalState = OpenTiming.begin("open.total")
+        defer {
+            OpenTiming.end("open.total", totalState)
+            OpenTiming.log("open.total", totalStart.duration(to: clock.now))
+        }
+
+        if let panelCompletedAt {
+            OpenTiming.log("panel.toModel", panelCompletedAt.duration(to: totalStart))
+        }
+
         openGeneration &+= 1
         navigationGeneration &+= 1
         viewportTask?.cancel()
 
         let generation = openGeneration
+        isOpening = true
         isLoading = true
         openErrorMessage = nil
         pageError = nil
 
         do {
-            let source = try await opener(url)
+            let sourceStart = clock.now
+            let sourceState = OpenTiming.begin("open.source")
+            let source: ArchiveSource
+            do {
+                source = try await opener(url)
+            } catch {
+                OpenTiming.end("open.source", sourceState)
+                OpenTiming.log("open.source", sourceStart.duration(to: clock.now))
+                throw error
+            }
+            OpenTiming.end("open.source", sourceState)
+            OpenTiming.log("open.source", sourceStart.duration(to: clock.now))
             guard generation == openGeneration else { return }
 
+            let settingsStart = clock.now
             flushPagePosition()
             pagePositionTask?.cancel()
 
@@ -126,7 +157,9 @@ final class ViewerModel: ObservableObject {
             recentFiles = recentFilesStore.paths
             let savedPage = recentFilesStore.pagePosition(for: path) ?? 1
             let page = savedPage >= 1 && savedPage <= source.book.pageCount ? savedPage : 1
+            OpenTiming.log("open.settings", settingsStart.duration(to: clock.now))
 
+            let resetStart = clock.now
             await imageCache.removeAll()
             self.source = source
             book = source.book
@@ -134,14 +167,27 @@ final class ViewerModel: ObservableObject {
             displayImage = nil
             metricsStore = PageMetricsStore(source: source)
             metricsCache.removeAll()
+            OpenTiming.log("open.reset", resetStart.duration(to: clock.now))
 
+            let metricsStart = clock.now
+            let metricsState = OpenTiming.begin("open.metrics")
             _ = await ensureMetrics(page)
             _ = await ensureMetrics(page + 1)
+            OpenTiming.end("open.metrics", metricsState)
+            OpenTiming.log("open.metrics", metricsStart.duration(to: clock.now))
+
+            let pageStart = clock.now
+            let pageState = OpenTiming.begin("open.page")
             await setPage(page)
+            OpenTiming.end("open.page", pageState)
+            OpenTiming.log("open.page", pageStart.duration(to: clock.now))
+            guard generation == openGeneration else { return }
+            isOpening = false
         } catch {
             guard generation == openGeneration else { return }
             openErrorMessage = Self.message(for: error)
             isLoading = false
+            isOpening = false
         }
     }
 
@@ -230,6 +276,7 @@ final class ViewerModel: ObservableObject {
     private func setPage(_ pageNumber: Int) async {
         guard let book, let source else { return }
 
+        let clock = ContinuousClock()
         let page = PageNavigation.clamp(pageNumber: pageNumber, pageCount: book.pageCount)
         guard page > 0 else { return }
 
@@ -237,10 +284,12 @@ final class ViewerModel: ObservableObject {
         let generation = navigationGeneration
         let documentGeneration = openGeneration
 
+        let metricsState = OpenTiming.begin("page.metrics")
         _ = await ensureMetrics(page)
         if page < book.pageCount {
             _ = await ensureMetrics(page + 1)
         }
+        OpenTiming.end("page.metrics", metricsState)
 
         guard generation == navigationGeneration,
               documentGeneration == openGeneration else {
@@ -261,6 +310,8 @@ final class ViewerModel: ObservableObject {
         isLoading = true
         schedulePagePositionSave()
 
+        let decodeStart = clock.now
+        let decodeState = OpenTiming.begin("page.decode")
         do {
             let image = try await loadPageSet(
                 pageSet,
@@ -269,6 +320,10 @@ final class ViewerModel: ObservableObject {
                 maxPixelSize: maxPixelSize,
                 backgroundColor: backgroundColor
             )
+            OpenTiming.end("page.decode", decodeState)
+            if isOpening {
+                OpenTiming.log("page.decode", decodeStart.duration(to: clock.now))
+            }
             guard generation == navigationGeneration,
                   documentGeneration == openGeneration else {
                 return
@@ -287,6 +342,10 @@ final class ViewerModel: ObservableObject {
                 )
             }
         } catch {
+            OpenTiming.end("page.decode", decodeState)
+            if isOpening {
+                OpenTiming.log("page.decode", decodeStart.duration(to: clock.now))
+            }
             guard generation == navigationGeneration,
                   documentGeneration == openGeneration else {
                 return
