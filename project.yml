@@ -67,6 +67,7 @@ targets:
     type: tool
     platform: macOS
     sources:
+      - path: ComicsViewer2/Core
       - path: Tools
     dependencies:
       - package: ZIPFoundation

@@ -7,13 +7,23 @@ import ZIPFoundation
 
 @main
 struct ArchiveBenchmark {
-    static func main() {
-        guard CommandLine.arguments.contains("--spike") || CommandLine.arguments.contains("--image") else {
-            print("usage: ComicsViewer2Bench --spike | --image")
+    static func main() async {
+        let arguments = CommandLine.arguments
+        if let index = arguments.firstIndex(of: "--open") {
+            guard arguments.indices.contains(index + 1) else {
+                print("usage: ComicsViewer2Bench --open <archive>")
+                exit(2)
+            }
+            await openArchive(path: arguments[index + 1])
             return
         }
 
-        if CommandLine.arguments.contains("--image") {
+        guard arguments.contains("--spike") || arguments.contains("--image") else {
+            print("usage: ComicsViewer2Bench --spike | --image | --open <archive>")
+            return
+        }
+
+        if arguments.contains("--image") {
             do {
                 let jpeg = try makeSizedJPEG()
                 print("jpeg.size=\(bytes(UInt64(jpeg.count)))")
@@ -42,6 +52,21 @@ struct ArchiveBenchmark {
             print("\nSPIKE COMPLETE")
         } catch {
             fputs("FATAL: \(describe(error))\n", stderr)
+            exit(1)
+        }
+    }
+
+    private static func openArchive(path: String) async {
+        do {
+            let session = try ArchiveSession(url: URL(fileURLWithPath: path))
+            let book = await session.book
+            print("archive.name=\(book.archiveName)")
+            print("archive.pages=\(book.pageCount)")
+            for page in book.pages {
+                print("page.\(page.pageNumber)=\(page.displayPath)")
+            }
+        } catch {
+            print("OPEN_ERROR=\(describe(error))")
             exit(1)
         }
     }
