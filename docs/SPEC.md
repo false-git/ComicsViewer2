@@ -313,6 +313,14 @@ macOS 標準のメニューバーを使う。旧実装の File > Exit は macOS 
 | 保守性 | 依存関係 | 外部依存は ZIPFoundation（MIT、SPM、0.9 系をピン留め）のみを許容する。それ以外は標準フレームワークを使い、自前の ZIP パーサーは採らない。ロジックは UI から分離してテスト可能にする |
 | 配布 / ブランド | ローカル専用、署名・公証なし、アイコン | 配布・署名・公証は行わない。ローカルでビルドして使う。Bundle Identifier は `net.wizard-limit.comicsviewer2`。既存の iconset の PNG を Asset Catalog に取り込む。Windows 用 `.ico` は使わない |
 
+### 5.1 ローカルリリース
+
+- リポジトリ直下の `release.sh` で、Universal 2（arm64 + x86_64）の Release をビルドし、ローカルのアプリを置き換える。
+- インストール先は `INSTALL_DIR` で指定でき、既定は `/Applications`。テスト時は `INSTALL_DIR=/path/to/install ./release.sh` のように使う。
+- `release.sh` は `xcodegen generate` を実行し、`.build/release` の専用 derivedData にビルドする。derivedData は終了時に削除する。
+- 既存アプリは staging / previous 方式で退避してから置き換える。ビルドやコピーに失敗した場合は、退避した既存アプリを元に戻す。
+- 署名・公証・配布用パッケージングは行わない。ローカル専用の方針は変えない。
+
 ## 6. データ
 
 ### 6.1 データモデル
