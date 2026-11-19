@@ -13,11 +13,12 @@ final class ViewerModel: ObservableObject {
     @Published private(set) var isLoading = false
     @Published private(set) var pageError: String?
     @Published private(set) var openErrorMessage: String?
-    @Published private(set) var recentFiles: [String] = []
+    @Published private(set) var recentFiles: [String]
 
     private let opener: Opener
     private let imagePipeline: ImagePipeline
     private let imageCache: PageImageCache
+    private let recentFilesStore: RecentFilesStore
 
     private var source: ArchiveSource?
     private var metricsStore: PageMetricsStore?
@@ -31,15 +32,20 @@ final class ViewerModel: ObservableObject {
     private var displayScale: CGFloat = 1
     private var viewportBucket = 0
     private var viewportTask: Task<Void, Never>?
+    private var pagePositionTask: Task<Void, Never>?
 
     init(
         opener: @escaping Opener = ViewerModel.defaultOpener,
+        settings: SettingsStore = SettingsStore(),
         imagePipeline: ImagePipeline = ImagePipeline(),
         imageCache: PageImageCache = PageImageCache()
     ) {
         self.opener = opener
         self.imagePipeline = imagePipeline
         self.imageCache = imageCache
+        let store = RecentFilesStore(settings: settings)
+        self.recentFilesStore = store
+        self.recentFiles = store.paths
     }
 
     static func defaultOpener(url: URL) async throws -> ArchiveSource {
@@ -112,24 +118,48 @@ final class ViewerModel: ObservableObject {
             let source = try await opener(url)
             guard generation == openGeneration else { return }
 
+            flushPagePosition()
+            pagePositionTask?.cancel()
+
+            let path = source.book.archivePath
+            recentFilesStore.add(path: path)
+            recentFiles = recentFilesStore.paths
+            let savedPage = recentFilesStore.pagePosition(for: path) ?? 1
+            let page = savedPage >= 1 && savedPage <= source.book.pageCount ? savedPage : 1
+
             await imageCache.removeAll()
             self.source = source
             book = source.book
-            currentPage = 1
             pageSet = .empty
             displayImage = nil
             metricsStore = PageMetricsStore(source: source)
             metricsCache.removeAll()
-            noteRecent(source.book.archivePath)
 
-            _ = await ensureMetrics(1)
-            _ = await ensureMetrics(2)
-            await setPage(1)
+            _ = await ensureMetrics(page)
+            _ = await ensureMetrics(page + 1)
+            await setPage(page)
         } catch {
             guard generation == openGeneration else { return }
             openErrorMessage = Self.message(for: error)
             isLoading = false
         }
+    }
+
+    func openRecent(path: String) async {
+        let normalized = RecentFilesStore.normalize(path)
+        guard FileManager.default.fileExists(atPath: normalized) else {
+            openErrorMessage = "The file no longer exists."
+            recentFilesStore.remove(path: normalized)
+            recentFiles = recentFilesStore.paths
+            return
+        }
+        await open(url: URL(fileURLWithPath: normalized))
+    }
+
+    func deleteAllRecentFiles() {
+        pagePositionTask?.cancel()
+        recentFilesStore.clearAll()
+        recentFiles = []
     }
 
     func nextPage() async {
@@ -191,6 +221,12 @@ final class ViewerModel: ObservableObject {
         openErrorMessage = nil
     }
 
+    func flush() {
+        pagePositionTask?.cancel()
+        pagePositionTask = nil
+        flushPagePosition()
+    }
+
     private func setPage(_ pageNumber: Int) async {
         guard let book, let source else { return }
 
@@ -223,6 +259,7 @@ final class ViewerModel: ObservableObject {
         self.pageSet = pageSet
         pageError = nil
         isLoading = true
+        schedulePagePositionSave()
 
         do {
             let image = try await loadPageSet(
@@ -392,12 +429,24 @@ final class ViewerModel: ObservableObject {
         return 2_048
     }
 
-    private func noteRecent(_ path: String) {
-        recentFiles.removeAll { $0 == path }
-        recentFiles.insert(path, at: 0)
-        if recentFiles.count > 20 {
-            recentFiles.removeLast(recentFiles.count - 20)
+    private func schedulePagePositionSave() {
+        pagePositionTask?.cancel()
+        guard let book,
+              currentPage > 0,
+              recentFilesStore.contains(path: book.archivePath) else {
+            return
         }
+
+        pagePositionTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self else { return }
+            self.flushPagePosition()
+        }
+    }
+
+    private func flushPagePosition() {
+        guard let book, currentPage > 0 else { return }
+        recentFilesStore.setPagePosition(currentPage, for: book.archivePath)
     }
 
     private static func message(for error: Error) -> String {

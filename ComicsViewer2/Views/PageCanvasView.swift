@@ -3,7 +3,6 @@ import SwiftUI
 
 struct PageCanvasView: View {
     @ObservedObject var model: ViewerModel
-    let onOpen: () -> Void
 
     @Environment(\.displayScale) private var displayScale
 
@@ -56,13 +55,8 @@ struct PageCanvasView: View {
             Text("ComicsViewer2")
                 .font(.title2)
                 .fontWeight(.semibold)
-            Text("Open a zip or cbz archive to start reading.")
+            Text("Use File > Open… to choose a zip or cbz archive.")
                 .foregroundStyle(.secondary)
-            Button("Open…") {
-                onOpen()
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(model.isLoading)
         }
         .padding(24)
     }

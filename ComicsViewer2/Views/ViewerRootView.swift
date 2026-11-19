@@ -1,20 +1,25 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct ViewerRootView: View {
-    @StateObject private var model = ViewerModel()
+    @ObservedObject var model: ViewerModel
+    @StateObject private var frameStore = WindowFrameStore()
 
     var body: some View {
         VStack(spacing: 0) {
-            PageCanvasView(model: model, onOpen: openArchive)
+            PageCanvasView(model: model)
             PageSliderView(model: model)
             if let message = model.pageError {
                 StatusBarView(message: message)
             }
         }
         .frame(minWidth: 480, minHeight: 360)
-        .background(WindowAccessor(title: model.windowTitle))
+        .background(
+            WindowAccessor(
+                title: model.windowTitle,
+                frameStore: frameStore
+            )
+        )
         .background(
             WindowKeyMonitor(
                 onNextPage: {
@@ -48,6 +53,12 @@ struct ViewerRootView: View {
         } message: {
             Text(model.openErrorMessage ?? "")
         }
+        .onReceive(NotificationCenter.default.publisher(
+            for: NSApplication.willTerminateNotification
+        )) { _ in
+            model.flush()
+            frameStore.saveNow()
+        }
         .task {
             #if DEBUG
             if let path = Self.launchArchivePath {
@@ -67,25 +78,4 @@ struct ViewerRootView: View {
         return arguments[index + 1]
     }
     #endif
-
-    private func openArchive() {
-        let panel = NSOpenPanel()
-        panel.allowsMultipleSelection = false
-        panel.canChooseDirectories = false
-        panel.canChooseFiles = true
-        panel.allowsOtherFileTypes = true
-
-        var contentTypes: [UTType] = [.zip]
-        if let cbz = UTType(filenameExtension: "cbz") {
-            contentTypes.append(cbz)
-        }
-        panel.allowedContentTypes = contentTypes
-
-        panel.begin { response in
-            guard response == .OK, let url = panel.url else { return }
-            Task { @MainActor in
-                await model.open(url: url)
-            }
-        }
-    }
 }

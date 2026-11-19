@@ -3,6 +3,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 import ZIPFoundation
+@testable import ComicsViewer2
 
 final class TestWorkspace {
     let directory: URL
@@ -24,6 +25,23 @@ final class TestWorkspace {
 
     func file(_ name: String) -> URL {
         directory.appendingPathComponent(name)
+    }
+}
+
+final class SettingsTestContext {
+    let suiteName: String
+    let defaults: UserDefaults
+    let settings: SettingsStore
+
+    init() {
+        suiteName = "net.wizard-limit.comicsviewer2.tests.\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        settings = SettingsStore(defaults: defaults)
+    }
+
+    deinit {
+        defaults.removePersistentDomain(forName: suiteName)
     }
 }
 
