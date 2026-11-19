@@ -1,0 +1,36 @@
+import SwiftUI
+
+struct PageSliderView: View {
+    @ObservedObject var model: ViewerModel
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Slider(
+                value: Binding(
+                    get: {
+                        Double(max(model.currentPage, 1))
+                    },
+                    set: { value in
+                        Task {
+                            await model.setPageFromSlider(value)
+                        }
+                    }
+                ),
+                in: 1...Double(max(model.maxPage, 2)),
+                step: 1
+            )
+            .labelsHidden()
+            .rotationEffect(.degrees(180))
+            .disabled(!model.isSliderEnabled)
+            .accessibilityLabel("Page")
+
+            Text(model.pageNumberText)
+                .monospacedDigit()
+                .foregroundStyle(model.hasBook ? .primary : .secondary)
+                .frame(minWidth: 70, alignment: .trailing)
+                .accessibilityLabel("Page number")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+}

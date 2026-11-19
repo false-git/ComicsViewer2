@@ -90,7 +90,8 @@ enum ImageFixtureBuilder {
         height: Int,
         red: CGFloat = 0.8,
         green: CGFloat = 0.2,
-        blue: CGFloat = 0.2
+        blue: CGFloat = 0.2,
+        orientation: Int? = nil
     ) throws -> Data {
         guard let context = CGContext(
             data: nil,
@@ -120,10 +121,17 @@ enum ImageFixtureBuilder {
         ) else {
             throw FixtureError.imageDestination
         }
+
+        var properties: [CFString: Any] = [
+            kCGImageDestinationLossyCompressionQuality: 0.9
+        ]
+        if let orientation {
+            properties[kCGImagePropertyOrientation] = orientation
+        }
         CGImageDestinationAddImage(
             destination,
             image,
-            [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary
+            properties as CFDictionary
         )
         guard CGImageDestinationFinalize(destination) else {
             throw FixtureError.imageDestination

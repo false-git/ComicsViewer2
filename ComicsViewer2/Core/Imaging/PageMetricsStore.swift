@@ -3,12 +3,12 @@ import Foundation
 import ImageIO
 
 actor PageMetricsStore {
-    private let session: ArchiveSession
+    private let source: ArchiveSource
     private let limits: Limits
     private var cache: [PageInfo: PageMetrics] = [:]
 
-    init(session: ArchiveSession, limits: Limits = .default) {
-        self.session = session
+    init(source: ArchiveSource, limits: Limits = .default) {
+        self.source = source
         self.limits = limits
     }
 
@@ -17,14 +17,14 @@ actor PageMetricsStore {
             return cached
         }
 
-        let prefix = try await session.pagePrefix(for: page, limit: limits.headerPrefixBytes)
+        let prefix = try await source.pagePrefix(for: page, limit: limits.headerPrefixBytes)
         if let metrics = Self.dimensions(of: prefix) {
             try validate(metrics: metrics, page: page)
             cache[page] = metrics
             return metrics
         }
 
-        let data = try await session.pageData(for: page)
+        let data = try await source.pageData(for: page)
         guard let metrics = Self.dimensions(of: data) else {
             throw ArchiveError.imageDecodeFailed(page.displayPath)
         }

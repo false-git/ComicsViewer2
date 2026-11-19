@@ -65,6 +65,18 @@ public actor ArchiveSession {
         return try EntryPrefixReader.read(archive: archive, entry: entry, limit: limit)
     }
 
+    public func makeSource() -> ArchiveSource {
+        ArchiveSource(
+            book: book,
+            pageData: { page in
+                try await self.pageData(for: page)
+            },
+            pagePrefix: { page, limit in
+                try await self.pagePrefix(for: page, limit: limit)
+            }
+        )
+    }
+
     private func openEntry(for source: PageSource) throws -> (Archive, Entry) {
         var current = archive
         var chain: [String] = []

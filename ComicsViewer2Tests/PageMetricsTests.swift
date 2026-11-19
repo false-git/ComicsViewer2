@@ -20,7 +20,7 @@ struct PageMetricsTests {
 
         let session = try ArchiveSession(url: url)
         let book = await session.book
-        let store = PageMetricsStore(session: session)
+        let store = PageMetricsStore(source: await session.makeSource())
 
         let a = try await store.metrics(for: book.pages[0])
         #expect(a == PageMetrics(width: 64, height: 96))
@@ -44,7 +44,7 @@ struct PageMetricsTests {
         let session = try ArchiveSession(url: url)
         let book = await session.book
         let store = PageMetricsStore(
-            session: session,
+            source: await session.makeSource(),
             limits: Limits(maxPixels: 1_000)
         )
 
@@ -67,7 +67,7 @@ struct PageMetricsTests {
 
         let session = try ArchiveSession(url: url)
         let book = await session.book
-        let store = PageMetricsStore(session: session)
+        let store = PageMetricsStore(source: await session.makeSource())
 
         do {
             _ = try await store.metrics(for: 2, in: book)
