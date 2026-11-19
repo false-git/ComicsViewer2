@@ -8,7 +8,10 @@ struct PageSliderView: View {
             Slider(
                 value: Binding(
                     get: {
-                        Double(max(model.currentPage, 1))
+                        PageSliderMapping.sliderValue(
+                            forPage: model.currentPage,
+                            pageCount: model.maxPage
+                        )
                     },
                     set: { value in
                         Task {
@@ -20,7 +23,6 @@ struct PageSliderView: View {
                 step: 1
             )
             .labelsHidden()
-            .rotationEffect(.degrees(180))
             .disabled(!model.isSliderEnabled)
             .accessibilityLabel("Page")
 

@@ -89,12 +89,13 @@ struct ViewerModelTests {
         #expect(model.currentPage == 2)
     }
 
-    @Test("Slider values map to clamped page numbers")
+    @Test("Slider values map to inverted page numbers")
     func sliderMapping() {
-        #expect(ViewerModel.pageNumber(forSliderValue: 1.0, pageCount: 5) == 1)
-        #expect(ViewerModel.pageNumber(forSliderValue: 2.4, pageCount: 5) == 2)
-        #expect(ViewerModel.pageNumber(forSliderValue: 0, pageCount: 5) == 1)
-        #expect(ViewerModel.pageNumber(forSliderValue: 99, pageCount: 5) == 5)
+        #expect(ViewerModel.pageNumber(forSliderValue: 5.0, pageCount: 5) == 1)
+        #expect(ViewerModel.pageNumber(forSliderValue: 1.0, pageCount: 5) == 5)
+        #expect(ViewerModel.pageNumber(forSliderValue: 3.0, pageCount: 5) == 3)
+        #expect(ViewerModel.pageNumber(forSliderValue: 0, pageCount: 5) == 5)
+        #expect(ViewerModel.pageNumber(forSliderValue: 99, pageCount: 5) == 1)
         #expect(ViewerModel.pageNumber(forSliderValue: 1, pageCount: 0) == 0)
     }
 

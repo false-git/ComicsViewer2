@@ -184,7 +184,7 @@ final class ViewerModel: ObservableObject {
     }
 
     nonisolated static func pageNumber(forSliderValue value: Double, pageCount: Int) -> Int {
-        PageNavigation.clamp(pageNumber: Int(value.rounded()), pageCount: pageCount)
+        PageSliderMapping.page(forSliderValue: value, pageCount: pageCount)
     }
 
     func clearOpenError() {
