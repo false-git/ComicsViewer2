@@ -6,13 +6,15 @@ struct WindowKeyMonitor: NSViewRepresentable {
     let onPreviousPage: () -> Void
     let onNextPageSet: () -> Void
     let onPreviousPageSet: () -> Void
+    let onToggleFullScreen: () -> Void
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             onNextPage: onNextPage,
             onPreviousPage: onPreviousPage,
             onNextPageSet: onNextPageSet,
-            onPreviousPageSet: onPreviousPageSet
+            onPreviousPageSet: onPreviousPageSet,
+            onToggleFullScreen: onToggleFullScreen
         )
     }
 
@@ -30,7 +32,8 @@ struct WindowKeyMonitor: NSViewRepresentable {
             onNextPage: onNextPage,
             onPreviousPage: onPreviousPage,
             onNextPageSet: onNextPageSet,
-            onPreviousPageSet: onPreviousPageSet
+            onPreviousPageSet: onPreviousPageSet,
+            onToggleFullScreen: onToggleFullScreen
         )
         context.coordinator.attach(window: nsView.window)
     }
@@ -45,6 +48,7 @@ struct WindowKeyMonitor: NSViewRepresentable {
         private var onPreviousPage: () -> Void
         private var onNextPageSet: () -> Void
         private var onPreviousPageSet: () -> Void
+        private var onToggleFullScreen: () -> Void
         private weak var window: NSWindow?
         private var monitor: Any?
 
@@ -52,24 +56,28 @@ struct WindowKeyMonitor: NSViewRepresentable {
             onNextPage: @escaping () -> Void,
             onPreviousPage: @escaping () -> Void,
             onNextPageSet: @escaping () -> Void,
-            onPreviousPageSet: @escaping () -> Void
+            onPreviousPageSet: @escaping () -> Void,
+            onToggleFullScreen: @escaping () -> Void
         ) {
             self.onNextPage = onNextPage
             self.onPreviousPage = onPreviousPage
             self.onNextPageSet = onNextPageSet
             self.onPreviousPageSet = onPreviousPageSet
+            self.onToggleFullScreen = onToggleFullScreen
         }
 
         func update(
             onNextPage: @escaping () -> Void,
             onPreviousPage: @escaping () -> Void,
             onNextPageSet: @escaping () -> Void,
-            onPreviousPageSet: @escaping () -> Void
+            onPreviousPageSet: @escaping () -> Void,
+            onToggleFullScreen: @escaping () -> Void
         ) {
             self.onNextPage = onNextPage
             self.onPreviousPage = onPreviousPage
             self.onNextPageSet = onNextPageSet
             self.onPreviousPageSet = onPreviousPageSet
+            self.onToggleFullScreen = onToggleFullScreen
         }
 
         func attach(window: NSWindow?) {
@@ -100,6 +108,14 @@ struct WindowKeyMonitor: NSViewRepresentable {
                   window.attachedSheet == nil,
                   NSApp.modalWindow == nil else {
                 return false
+            }
+
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if event.keyCode == 3,
+               flags.contains(.command),
+               flags.contains(.control) {
+                onToggleFullScreen()
+                return true
             }
 
             switch event.keyCode {

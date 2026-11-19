@@ -142,6 +142,10 @@ final class WindowFrameStore: ObservableObject {
         window = nil
     }
 
+    func toggleFullScreen() {
+        window?.toggleFullScreen(nil)
+    }
+
     func saveNow() {
         guard let window else { return }
         guard Self.shouldSave(isFullScreen: window.styleMask.contains(.fullScreen)) else {

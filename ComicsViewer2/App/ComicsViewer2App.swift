@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct ComicsViewer2App: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = ViewerModel()
 
     var body: some Scene {

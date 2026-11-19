@@ -419,3 +419,93 @@ struct OpenStateTests {
         #expect(model.isOpening == false)
     }
 }
+
+@Suite("Close archive")
+@MainActor
+struct CloseArchiveTests {
+    private func source(path: String, pageCount: Int = 3) throws -> ArchiveSource {
+        let jpeg = try ImageFixtureBuilder.jpeg(width: 64, height: 96)
+        let pages = (1...pageCount).map { number in
+            PageInfo(
+                pageNumber: number,
+                source: PageSource(zipChain: [], entryName: "\(number).jpg")
+            )
+        }
+        let book = ComicBook(
+            archivePath: path,
+            archiveName: URL(fileURLWithPath: path).lastPathComponent,
+            pages: pages
+        )
+        return ArchiveSource(
+            book: book,
+            pageData: { _ in jpeg },
+            pagePrefix: { _, limit in Data(jpeg.prefix(limit)) }
+        )
+    }
+
+    @Test("Closing an archive returns to the empty state and keeps recent files")
+    func closeReturnsToEmptyState() async throws {
+        let context = SettingsTestContext()
+        let bookSource = try source(path: "/tmp/close.zip")
+        let model = ViewerModel(opener: { _ in bookSource }, settings: context.settings)
+
+        await model.open(url: URL(fileURLWithPath: "/tmp/close.zip"))
+        #expect(model.hasBook)
+        let recentFiles = model.recentFiles
+
+        model.closeArchive()
+
+        #expect(model.hasBook == false)
+        #expect(model.currentPage == 0)
+        #expect(model.displayImage == nil)
+        #expect(model.pageSet == .empty)
+        #expect(model.pageNumberText == "— / —")
+        #expect(model.windowTitle == "ComicsViewer2")
+        #expect(model.recentFiles == recentFiles)
+        #expect(model.isOpening == false)
+        #expect(model.isLoading == false)
+    }
+
+    @Test("Closing an archive flushes the current page position")
+    func closeFlushesPagePosition() async throws {
+        let context = SettingsTestContext()
+        let bookSource = try source(path: "/tmp/close-flush.zip")
+        let model = ViewerModel(opener: { _ in bookSource }, settings: context.settings)
+
+        await model.open(url: URL(fileURLWithPath: "/tmp/close-flush.zip"))
+        await model.nextPage()
+        #expect(model.currentPage == 2)
+
+        model.closeArchive()
+
+        #expect(context.settings.pagePositions["/tmp/close-flush.zip"] == 2)
+    }
+
+    @Test("Closing during an open discards the in-flight result")
+    func closeDuringOpenDiscardsResult() async throws {
+        let context = SettingsTestContext()
+        let gate = OpenerGate()
+        let model = ViewerModel(
+            opener: { url in try await gate.open(url: url) },
+            settings: context.settings
+        )
+        let bookSource = try source(path: "/tmp/close-in-flight.zip")
+
+        let openTask = Task {
+            await model.open(url: URL(fileURLWithPath: "/tmp/close-in-flight.zip"))
+        }
+        await gate.waitForCount(1)
+        #expect(model.isOpening)
+
+        model.closeArchive()
+        #expect(model.isOpening == false)
+        #expect(model.hasBook == false)
+
+        await gate.resolve(bookSource, at: 0)
+        await openTask.value
+
+        #expect(model.hasBook == false)
+        #expect(model.displayImage == nil)
+        #expect(model.isOpening == false)
+    }
+}

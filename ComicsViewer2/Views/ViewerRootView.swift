@@ -25,6 +25,16 @@ struct ViewerRootView: View {
             )
         )
         .background(
+            WindowCloseHandler { window in
+                guard model.hasBook else { return true }
+                model.closeArchive()
+                if window.styleMask.contains(.fullScreen) {
+                    window.toggleFullScreen(nil)
+                }
+                return false
+            }
+        )
+        .background(
             WindowKeyMonitor(
                 onNextPage: {
                     Task { await model.nextPage() }
@@ -37,6 +47,9 @@ struct ViewerRootView: View {
                 },
                 onPreviousPageSet: {
                     Task { await model.previousPageSet() }
+                },
+                onToggleFullScreen: {
+                    frameStore.toggleFullScreen()
                 }
             )
         )

@@ -202,6 +202,34 @@ final class ViewerModel: ObservableObject {
         await open(url: URL(fileURLWithPath: normalized))
     }
 
+    func closeArchive() {
+        flushPagePosition()
+        pagePositionTask?.cancel()
+        pagePositionTask = nil
+        viewportTask?.cancel()
+        viewportTask = nil
+
+        openGeneration &+= 1
+        navigationGeneration &+= 1
+
+        source = nil
+        book = nil
+        currentPage = 0
+        pageSet = .empty
+        displayImage = nil
+        metricsStore = nil
+        metricsCache.removeAll()
+        pageError = nil
+        openErrorMessage = nil
+        isLoading = false
+        isOpening = false
+
+        let cache = imageCache
+        Task {
+            await cache.removeAll()
+        }
+    }
+
     func deleteAllRecentFiles() {
         pagePositionTask?.cancel()
         recentFilesStore.clearAll()

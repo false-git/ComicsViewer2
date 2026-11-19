@@ -47,5 +47,12 @@ struct AppCommands: Commands {
             }
             .keyboardShortcut("q", modifiers: .command)
         }
+
+        CommandGroup(after: .sidebar) {
+            Button("Toggle Full Screen") {
+                (NSApp.keyWindow ?? NSApp.mainWindow)?.toggleFullScreen(nil)
+            }
+            .keyboardShortcut("f", modifiers: .command)
+        }
     }
 }

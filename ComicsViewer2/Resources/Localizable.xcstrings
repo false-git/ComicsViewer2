@@ -301,6 +301,16 @@
         }
       }
     },
+    "Toggle Full Screen" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "フルスクリーンを切り替え"
+          }
+        }
+      }
+    },
     "Use File > Open… to choose a zip or cbz archive." : {
       "localizations" : {
         "ja" : {
