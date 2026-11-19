@@ -4,6 +4,7 @@ import SwiftUI
 struct ViewerRootView: View {
     @ObservedObject var model: ViewerModel
     @StateObject private var frameStore = WindowFrameStore()
+    @StateObject private var thumbnails = RecentThumbnailsModel()
 
     @State private var isSliderVisible = false
     @State private var hideSliderTask: Task<Void, Never>?
@@ -67,17 +68,25 @@ struct ViewerRootView: View {
             frameStore.saveNow()
         }
         .task {
+            thumbnails.update(paths: model.recentFiles)
             #if DEBUG
             if let path = Self.launchArchivePath {
                 await model.open(url: URL(fileURLWithPath: path))
             }
             #endif
         }
+        .onChange(of: model.recentFiles) { _, paths in
+            thumbnails.update(paths: paths)
+        }
     }
 
     private var windowedContent: some View {
         VStack(spacing: 0) {
-            PageCanvasView(model: model)
+            if model.hasBook || model.isLoading {
+                PageCanvasView(model: model)
+            } else {
+                RecentFilesView(model: model, thumbnails: thumbnails)
+            }
             PageSliderView(model: model)
             if let message = model.pageError {
                 StatusBarView(message: message)

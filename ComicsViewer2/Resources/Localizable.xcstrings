@@ -51,6 +51,16 @@
         }
       }
     },
+    "No recent files" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近開いたファイルはありません"
+          }
+        }
+      }
+    },
     "No page" : {
       "localizations" : {
         "ja" : {
@@ -117,6 +127,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ページ番号"
+          }
+        }
+      }
+    },
+    "Recent Files" : {
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近開いたファイル"
           }
         }
       }
